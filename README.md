@@ -1,4 +1,4 @@
-# Multithreaded Network Diagnostics & Security Automation Suite (Phase 1 & Phase 2)
+# Multithreaded Network Diagnostics & Security Automation Suite (Phase 2)
 
 A Python-based client-server network diagnostics and authorized security automation toolkit built using standard library networking, multithreading, and system modules (`socket`, `threading`, `argparse`, `os`, `sys`, `subprocess`, `ftplib`, and `time`).
 
