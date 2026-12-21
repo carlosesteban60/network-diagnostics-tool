@@ -1,47 +1,36 @@
-"""
-protocol.py
-Shared TCP networking helpers and CLI argument validators for the
-Network Diagnostics Tool.
-"""
-
-import argparse
-import json
 import socket
-from typing import Any, Dict
+
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 5050
+BUFFER_SIZE = 1024
 
 
-def validate_port(port_str: str) -> int:
-    """Validate that a CLI port argument is an integer between 1 and 65535."""
+def check_port(port_value):
     try:
-        port = int(port_str)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(
-            f"Invalid port '{port_str}': must be an integer."
-        ) from exc
+        port = int(port_value)
+    except ValueError:
+        print("Error: Port must be an integer.")
+        return None
 
-    if not 1 <= port <= 65535:
-        raise argparse.ArgumentTypeError(
-            f"Invalid port '{port}': must be between 1 and 65535."
-        )
+    if port < 1 or port > 65535:
+        print("Error: Port must be between 1 and 65535.")
+        return None
+
     return port
 
 
-def send_json(sock: socket.socket, payload: Dict[str, Any]) -> None:
-    """Serialize a dictionary as newline-delimited UTF-8 JSON and send it."""
-    raw_data = (json.dumps(payload) + "\n").encode("utf-8")
-    sock.sendall(raw_data)
+def send_line(sock, message):
+    data = (message + "\n").encode("utf-8")
+    sock.sendall(data)
 
 
-def recv_json(sock: socket.socket, buffer_size: int = 4096) -> Dict[str, Any]:
-    """Read bytes from a TCP socket until a newline and parse the JSON object."""
+def recv_line(sock):
     chunks = []
     while True:
-        chunk = sock.recv(buffer_size)
-        if not chunk:
-            raise ConnectionError("Connection closed by remote host.")
-        chunks.append(chunk)
-        if b"\n" in chunk:
+        byte_data = sock.recv(1)
+        if not byte_data:
             break
-
-    line = b"".join(chunks).split(b"\n", 1)[0].decode("utf-8")
-    return json.loads(line)
+        if byte_data == b"\n":
+            break
+        chunks.append(byte_data)
+    return b"".join(chunks).decode("utf-8", errors="ignore").strip()

@@ -1,60 +1,44 @@
-"""
-stats_client.py (Student 4)
-Server activity client that retrieves and displays server uptime and
-completed request count.
-"""
-
 import argparse
 import socket
+from protocol import DEFAULT_HOST, DEFAULT_PORT, check_port, send_line, recv_line
 
-from protocol import recv_json, send_json, validate_port
 
+def run_stats(host, port, timeout):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
 
-def fetch_stats(host: str, port: int, timeout: float) -> None:
-    """Request STATS from the server and display uptime and request count."""
     try:
-        with socket.create_connection((host, port), timeout=timeout) as sock:
-            sock.settimeout(timeout)
-            send_json(sock, {"type": "STATS"})
-            reply = recv_json(sock)
+        sock.connect((host, port))
+        send_line(sock, "STATS")
+        reply = recv_line(sock)
+        parts = reply.split("|")
 
-            if reply.get("status") == "OK":
-                uptime = reply.get("uptime_seconds", 0.0)
-                completed = reply.get("completed_requests", 0)
-                print("--- Server Activity Stats ---")
-                print(f"Server Uptime      : {uptime} seconds")
-                print(f"Completed Requests : {completed}")
-            else:
-                print(f"Server returned an error: {reply}")
-    except (socket.timeout, TimeoutError):
-        print("Connection timed out while waiting for server stats.")
-    except socket.gaierror:
-        print(f"Connection error: Could not resolve hostname '{host}'.")
-    except ConnectionRefusedError:
-        print(f"Connection error: Connection refused by {host}:{port}.")
-    except OSError as exc:
-        print(f"Connection error: {exc}")
+        if len(parts) == 3 and parts[0] == "STATS_REPLY":
+            print("Server:", host + ":" + str(port))
+            print("Uptime:", parts[1], "seconds")
+            print("Completed Requests:", parts[2])
+        else:
+            print("Unexpected server response:", reply)
 
-
-def parse_args() -> argparse.Namespace:
-    """Parse CLI arguments for the server activity client."""
-    parser = argparse.ArgumentParser(
-        description="Server Activity Client (STATS)",
-        epilog="Example: python stats_client.py --host 127.0.0.1 --port 5050",
-    )
-    parser.add_argument("--host", required=True, help="Target server IP or hostname")
-    parser.add_argument(
-        "--port", type=validate_port, required=True, help="Target server TCP port"
-    )
-    parser.add_argument(
-        "--timeout",
-        type=float,
-        default=3.0,
-        help="Socket timeout in seconds (default: 3.0)",
-    )
-    return parser.parse_args()
+    except socket.timeout:
+        print("Stats request timed out.")
+    except OSError as error:
+        print("Connection error:", error)
+    finally:
+        sock.close()
 
 
 if __name__ == "__main__":
-    args = parse_args()
-    fetch_stats(host=args.host, port=args.port, timeout=args.timeout)
+    parser = argparse.ArgumentParser(description="TCP Server Statistics Client")
+    parser.add_argument("--host", dest="host", default=DEFAULT_HOST, help="Target server IP")
+    parser.add_argument("--port", dest="port", default=str(DEFAULT_PORT), help="Target server port")
+    parser.add_argument("--timeout", dest="timeout", default="3.0", help="Socket timeout in seconds")
+    params = parser.parse_args()
+
+    valid_port = check_port(params.port)
+    if valid_port is not None:
+        try:
+            timeout_val = float(params.timeout)
+            run_stats(params.host, valid_port, timeout_val)
+        except ValueError:
+            print("Error: Timeout must be a number.")

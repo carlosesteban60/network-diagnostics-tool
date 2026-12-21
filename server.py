@@ -1,175 +1,154 @@
-"""
-server.py (Student 1)
-Multithreaded TCP Diagnostics Server supporting PING, ECHO, and STATS commands
-with thread-safe request counting and timestamped file logging.
-"""
-
 import argparse
-from datetime import datetime, timezone
-import json
+import os
 import socket
+import sys
 import threading
 import time
-from typing import Any, Dict, Tuple
+from protocol import DEFAULT_HOST, DEFAULT_PORT, check_port, send_line, recv_line
 
-from protocol import recv_json, send_json, validate_port
+lock = threading.Lock()
+completed_requests = 0
+start_time = time.time()
+log_filename = ""
 
 
-class DiagnosticsServer:
-    """Concurrent TCP server for network reachability, latency, and stats."""
+def write_log(text):
+    timestamp = time.ctime()
+    line = "[" + timestamp + "] " + text + "\n"
+    lock.acquire()
+    try:
+        with open(log_filename, "a", encoding="utf-8") as file:
+            file.write(line)
+    finally:
+        lock.release()
 
-    def __init__(self, host: str, port: int) -> None:
-        self.host = host
-        self.port = port
-        self.start_time = time.monotonic()
-        self.completed_requests = 0
-        self.lock = threading.Lock()
 
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.log_filename = f"diagnostics_server_{timestamp}.log"
-        self._init_log_file()
+def increment_requests():
+    global completed_requests
+    lock.acquire()
+    try:
+        completed_requests = completed_requests + 1
+    finally:
+        lock.release()
 
-    def _init_log_file(self) -> None:
-        """Create the timestamped log file and write a startup header."""
-        try:
-            with open(self.log_filename, "w", encoding="utf-8") as log_file:
-                log_file.write(
-                    f"# Diagnostics Server Log - Started {datetime.now(timezone.utc).isoformat()}\n"
-                )
-        except OSError as exc:
-            print(f"[ERROR] Could not initialize log file '{self.log_filename}': {exc}")
-            raise
 
-    def log_event(self, client_addr: Tuple[str, int], command: str, outcome: str) -> None:
-        """Safely append a timestamped request record to the log file."""
-        ts = datetime.now(timezone.utc).isoformat()
-        entry = f"[{ts}] client={client_addr[0]}:{client_addr[1]} command={command} outcome={outcome}\n"
-        try:
-            with self.lock:
-                with open(self.log_filename, "a", encoding="utf-8") as log_file:
-                    log_file.write(entry)
-        except OSError as exc:
-            print(f"[ERROR] Failed to write to log file: {exc}")
+def get_stats():
+    uptime = round(time.time() - start_time, 2)
+    lock.acquire()
+    try:
+        count = completed_requests
+    finally:
+        lock.release()
+    return uptime, count
 
-    def process_request(self, request: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
-        """Process a single parsed command dictionary and return (response, outcome)."""
-        cmd = str(request.get("type", "")).upper()
 
-        if cmd == "PING":
-            with self.lock:
-                self.completed_requests += 1
-            return {"status": "OK", "type": "PING", "message": "PONG"}, "SUCCESS (PONG)"
+def handle_client(conn, addr):
+    client_label = addr[0] + ":" + str(addr[1])
+    write_log("CONNECTED client=" + client_label)
 
-        if cmd == "ECHO":
-            req_id = request.get("id", "")
-            message = request.get("message", "")
-            with self.lock:
-                self.completed_requests += 1
-            return (
-                {
-                    "status": "OK",
-                    "type": "ECHO",
-                    "id": req_id,
-                    "message": message,
-                },
-                f"SUCCESS (id={req_id})",
-            )
+    try:
+        while True:
+            request = recv_line(conn)
+            if not request:
+                break
 
-        if cmd == "STATS":
-            with self.lock:
-                count_snapshot = self.completed_requests
-                self.completed_requests += 1
-            uptime = round(time.monotonic() - self.start_time, 2)
-            return (
-                {
-                    "status": "OK",
-                    "type": "STATS",
-                    "uptime_seconds": uptime,
-                    "completed_requests": count_snapshot,
-                },
-                f"SUCCESS (uptime={uptime}s, completed={count_snapshot})",
-            )
+            parts = request.split("|")
+            command = parts[0].upper()
 
-        return (
-            {"status": "ERROR", "message": f"Unsupported command '{cmd}'"},
-            f"ERROR (Unsupported command '{cmd}')",
-        )
+            if command == "PING":
+                increment_requests()
+                write_log("REQUEST client=" + client_label + " cmd=PING status=OK")
+                send_line(conn, "PONG|OK")
 
-    def handle_client(self, conn: socket.socket, addr: Tuple[str, int]) -> None:
-        """Handle all requests from a connected client in a dedicated thread."""
-        with conn:
-            while True:
-                try:
-                    request = recv_json(conn)
-                except ConnectionError:
-                    break
-                except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-                    self.log_event(addr, "MALFORMED", f"ERROR ({exc})")
-                    break
-                except OSError as exc:
-                    self.log_event(addr, "SOCKET_ERROR", f"ERROR ({exc})")
-                    break
+            elif command == "ECHO":
+                if len(parts) < 3:
+                    write_log("REQUEST client=" + client_label + " cmd=ECHO status=INVALID")
+                    send_line(conn, "ERROR|Invalid ECHO format")
+                else:
+                    seq_id = parts[1]
+                    payload = parts[2]
+                    increment_requests()
+                    write_log("REQUEST client=" + client_label + " cmd=ECHO seq=" + seq_id + " status=OK")
+                    send_line(conn, "ECHO_REPLY|" + seq_id + "|" + payload)
 
-                cmd = str(request.get("type", "UNKNOWN")).upper()
-                response, outcome = self.process_request(request)
-                self.log_event(addr, cmd, outcome)
-                print(f"[{addr[0]}:{addr[1]}] {cmd} -> {outcome}")
+            elif command == "STATS":
+                increment_requests()
+                uptime, count = get_stats()
+                write_log("REQUEST client=" + client_label + " cmd=STATS status=OK")
+                send_line(conn, "STATS_REPLY|" + str(uptime) + "|" + str(count))
 
-                try:
-                    send_json(conn, response)
-                except OSError as exc:
-                    self.log_event(addr, cmd, f"SEND_FAILED ({exc})")
-                    break
-
-    def start(self) -> None:
-        """Bind to the configured TCP socket and spawn a thread per client."""
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_sock:
-            server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            try:
-                server_sock.bind((self.host, self.port))
-            except OSError as exc:
-                print(f"[ERROR] Failed to bind to {self.host}:{self.port} -> {exc}")
-                return
-
-            server_sock.listen()
-            print(f"[*] Diagnostics Server listening on {self.host}:{self.port}")
-            print(f"[*] Logging requests to: {self.log_filename}")
-            print("[*] Press Ctrl+C to stop the server.\n")
-
-            try:
-                while True:
-                    conn, addr = server_sock.accept()
-                    client_thread = threading.Thread(
-                        target=self.handle_client,
-                        args=(conn, addr),
-                        daemon=True,
+            elif command == "SIM_PAYLOAD":
+                # Safe educational payload demonstration (no command execution)
+                if len(parts) < 3:
+                    write_log("SECURITY_DEMO client=" + client_label + " status=INVALID")
+                    send_line(conn, "SIM_ERROR|Invalid simulation format")
+                else:
+                    sim_type = parts[1]
+                    sim_note = parts[2]
+                    increment_requests()
+                    write_log(
+                        "SECURITY_DEMO client=" + client_label
+                        + " type=" + sim_type + " note=" + sim_note + " action=LOGGED_SAFELY"
                     )
-                    client_thread.start()
-            except KeyboardInterrupt:
-                print("\n[*] Server shutting down cleanly.")
+                    if sim_type == "CHECK_ENV":
+                        info = "os=" + os.name + ",platform=" + sys.platform
+                        send_line(conn, "SIM_ACK|ENV_REPORT|" + info)
+                    else:
+                        send_line(conn, "SIM_ACK|BEACON_LOGGED|" + sim_note)
+
+            else:
+                write_log("REQUEST client=" + client_label + " cmd=" + command + " status=UNKNOWN")
+                send_line(conn, "ERROR|Unknown command")
+
+    except socket.timeout:
+        write_log("TIMEOUT client=" + client_label)
+    except Exception as error:
+        write_log("ERROR client=" + client_label + " detail=" + str(error))
+    finally:
+        conn.close()
+        write_log("DISCONNECTED client=" + client_label)
 
 
-def parse_args() -> argparse.Namespace:
-    """Parse command-line arguments for the diagnostics server."""
-    parser = argparse.ArgumentParser(
-        description="Multithreaded Network Diagnostics Server",
-        epilog="Example: python server.py --host 127.0.0.1 --port 5050",
-    )
-    parser.add_argument(
-        "--host",
-        default="127.0.0.1",
-        help="IP address or hostname to bind to (default: 127.0.0.1)",
-    )
-    parser.add_argument(
-        "--port",
-        type=validate_port,
-        default=5050,
-        help="TCP port to listen on (1-65535, default: 5050)",
-    )
-    return parser.parse_args()
+def start_server(host, port):
+    global log_filename, start_time
+    start_time = time.time()
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    log_filename = "diagnostics_server_" + stamp + ".log"
+
+    server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+    try:
+        server_sock.bind((host, port))
+        server_sock.listen(5)
+    except OSError as error:
+        print("Failed to start server:", error)
+        server_sock.close()
+        return
+
+    print("Diagnostics Server listening on", host, "port", port)
+    print("Logging events to:", log_filename)
+    write_log("SERVER_STARTED host=" + host + " port=" + str(port))
+
+    try:
+        while True:
+            conn, addr = server_sock.accept()
+            conn.settimeout(15.0)
+            t = threading.Thread(target=handle_client, args=(conn, addr))
+            t.start()
+    except KeyboardInterrupt:
+        print("\nServer shutting down...")
+        write_log("SERVER_STOPPED")
+    finally:
+        server_sock.close()
 
 
 if __name__ == "__main__":
-    args = parse_args()
-    server = DiagnosticsServer(host=args.host, port=args.port)
-    server.start()
+    parser = argparse.ArgumentParser(description="Multithreaded Network Diagnostics Server")
+    parser.add_argument("--host", dest="host", default=DEFAULT_HOST, help="Server bind IP")
+    parser.add_argument("--port", dest="port", default=str(DEFAULT_PORT), help="Server bind port")
+    params = parser.parse_args()
+
+    valid_port = check_port(params.port)
+    if valid_port is not None:
+        start_server(params.host, valid_port)

@@ -1,56 +1,48 @@
-"""
-ping_client.py (Student 2)
-Reachability client that sends a PING request to the diagnostics server
-and reports Reachable, No response, or a connection error.
-"""
-
 import argparse
 import socket
+import time
+from protocol import DEFAULT_HOST, DEFAULT_PORT, check_port, send_line, recv_line
 
-from protocol import recv_json, send_json, validate_port
 
+def run_ping(host, port, timeout):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
 
-def check_reachability(host: str, port: int, timeout: float) -> None:
-    """Connect to the server, send PING, and print reachability status."""
     try:
-        with socket.create_connection((host, port), timeout=timeout) as sock:
-            sock.settimeout(timeout)
-            send_json(sock, {"type": "PING"})
-            reply = recv_json(sock)
+        start = time.time()
+        sock.connect((host, port))
+        send_line(sock, "PING")
+        reply = recv_line(sock)
+        elapsed_ms = (time.time() - start) * 1000
 
-            if reply.get("status") == "OK" and reply.get("message") == "PONG":
-                print("Reachable")
-            else:
-                print(f"Unexpected response from server: {reply}")
-    except (socket.timeout, TimeoutError):
-        print("No response")
-    except socket.gaierror:
-        print(f"Connection error: Could not resolve hostname '{host}'.")
+        if reply == "PONG|OK":
+            print("Host", host + ":" + str(port), "is Reachable (time=" + str(round(elapsed_ms, 2)) + " ms)")
+        else:
+            print("No valid response from", host + ":" + str(port), "-> received:", reply)
+
+    except socket.timeout:
+        print("No response: Connection timed out after", timeout, "seconds.")
     except ConnectionRefusedError:
-        print(f"Connection error: Connection refused by {host}:{port}.")
-    except OSError as exc:
-        print(f"Connection error: {exc}")
-
-
-def parse_args() -> argparse.Namespace:
-    """Parse CLI arguments for the reachability client."""
-    parser = argparse.ArgumentParser(
-        description="Reachability Client (PING)",
-        epilog="Example: python ping_client.py --host 127.0.0.1 --port 5050",
-    )
-    parser.add_argument("--host", required=True, help="Target server IP or hostname")
-    parser.add_argument(
-        "--port", type=validate_port, required=True, help="Target server TCP port"
-    )
-    parser.add_argument(
-        "--timeout",
-        type=float,
-        default=3.0,
-        help="Socket timeout in seconds (default: 3.0)",
-    )
-    return parser.parse_args()
+        print("Connection refused by", host + ":" + str(port))
+    except socket.gaierror:
+        print("Invalid host address:", host)
+    except OSError as error:
+        print("Network error:", error)
+    finally:
+        sock.close()
 
 
 if __name__ == "__main__":
-    args = parse_args()
-    check_reachability(host=args.host, port=args.port, timeout=args.timeout)
+    parser = argparse.ArgumentParser(description="TCP Reachability Ping Client")
+    parser.add_argument("--host", dest="host", default=DEFAULT_HOST, help="Target server IP")
+    parser.add_argument("--port", dest="port", default=str(DEFAULT_PORT), help="Target server port")
+    parser.add_argument("--timeout", dest="timeout", default="3.0", help="Socket timeout in seconds")
+    params = parser.parse_args()
+
+    valid_port = check_port(params.port)
+    if valid_port is not None:
+        try:
+            timeout_val = float(params.timeout)
+            run_ping(params.host, valid_port, timeout_val)
+        except ValueError:
+            print("Error: Timeout must be a number.")

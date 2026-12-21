@@ -1,1 +1,10 @@
-# No external dependencies required. This project uses Python 3 standard library modules only (socket, threading, argparse, json, time, datetime, uuid).
+# Python 3.10+ Standard Library Only (No external pip packages required)
+# Standard modules used:
+# - socket
+# - threading
+# - argparse
+# - os
+# - sys
+# - subprocess
+# - ftplib
+# - time
