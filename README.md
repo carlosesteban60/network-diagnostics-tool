@@ -4,6 +4,15 @@ A Python-based client-server network diagnostics and authorized security automat
 
 ---
 
+## Team Members
+
+| Student 1 | Multithreaded Server (`server.py`) | Yassin |
+| Student 2 | Reachability Client (`ping_client.py`) | Mohammad |
+| Student 3 | Latency Client (`echo_client.py`) | Haitham |
+| Student 4 | Server Activity Client (`stats_client.py`) | Husam |
+
+---
+
 ## Ethical & Authorized Scope Notice
 
 All reconnaissance, file transfer, remote command execution, and payload simulation modules in this project are designed strictly for **educational use within an authorized local laboratory environment (`127.0.0.1` / `localhost`)**. Unauthorized scanning, credential testing, or exploitation against external systems is strictly prohibited.
