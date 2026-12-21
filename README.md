@@ -4,12 +4,12 @@ A Python-based client-server network diagnostics and authorized security automat
 
 ---
 
-## Team Members
-
-| Student 1 | Yassin
-| Student 2 | Mohammad
-| Student 3 | Haitham
-| Student 4 | Husam
+| Student Name | Student ID | Assigned Modules | Phase 2 Role |
+| :--- | :--- | :--- | :--- |
+| Yassin Qteishat | 202311401 | `server.py`, `protocol.py`, `edu_demo_client.py` | Server Refactor, Audit Logging & Controlled Security Demo |
+| Mohammad Shiary | 202310033 | `recon_client.py` | DNS Enumeration, Banner Grabbing & WHOIS Reconnaissance |
+| Haitham Alsaadi | 202220093 | `ftp_ssh_client.py` | FTP Authentication/File Transfer & Authorized Remote Commands |
+| Husam Allouzi | 202020110 | `lab_targets.py`, Docs | Local Authorized Lab Targets & Repository Documentation |
 
 ---
 
