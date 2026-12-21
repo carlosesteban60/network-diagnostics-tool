@@ -6,10 +6,10 @@ A Python-based client-server network diagnostics and authorized security automat
 
 ## Team Members
 
-| Student 1 | Multithreaded Server (`server.py`) | Yassin |
-| Student 2 | Reachability Client (`ping_client.py`) | Mohammad |
-| Student 3 | Latency Client (`echo_client.py`) | Haitham |
-| Student 4 | Server Activity Client (`stats_client.py`) | Husam |
+| Student 1 | Yassin
+| Student 2 | Mohammad
+| Student 3 | Haitham
+| Student 4 | Husam
 
 ---
 
